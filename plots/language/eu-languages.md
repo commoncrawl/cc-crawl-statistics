@@ -1,7 +1,3 @@
----
-layout: table
-table_include: eu-languages-share.html
----
 
 Evolution of EU Languages
 =========================
@@ -16,4 +12,4 @@ The second plot shows all 24 languages on a logarithmic scale, to compare the la
 
 ![Share of HTML pages per EU language, all languages on a log scale](./eu-languages-log.png)
 
-The underlying data is provided in the table below (languages ordered by average share) and as CSV ([eu-languages-share.csv](./eu-languages-share.csv)).
+The underlying data is provided in the CSV ([eu-languages-share.csv](./eu-languages-share.csv)).

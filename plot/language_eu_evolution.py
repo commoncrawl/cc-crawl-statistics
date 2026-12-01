@@ -1,5 +1,6 @@
 """
-Plot the evolution of Common Crawl's coverage of the 24 official EU languages.
+Plot the evolution of Common Crawl's coverage of the 24 official EU languages
+and of regional and minority languages of Europe (Catalan, Basque, etc.).
 
 Reads the language statistics table (plots/languages.csv, written by
 plot/language.py) and, for the crawls of the last N years (default: 2),
@@ -10,11 +11,12 @@ plots/language, shown on the page plots/language/eu-languages.md):
   and language (wide table)
 - eu-languages-share.html: the same values as table for the web page
   (one row per language, one column per crawl)
-- eu-languages-grid.png: small multiples, one panel per language,
+- eu-languages-grid.png: small multiples, one panel per language (EU and
+  regional languages),
   showing the relative change of the share from one crawl to the next,
   f(t)/f(t-1) - 1 (bars), and since the first crawl of the window,
   f(t)/f(0) - 1 (line), on the same y-axis for all languages
-- eu-languages-log.png: all languages in a single plot on a log scale
+- eu-languages-log.png: the 24 EU languages in a single plot on a log scale
 
 Only pandas and matplotlib are required (no crawlstats / mrjob).
 
@@ -71,6 +73,24 @@ EU_LANGUAGES = {
 # and hides small crawl-to-crawl changes
 SHARE_COLUMN = 'share'
 
+# regional and minority languages of Europe which are detected by CLD2
+# (others, eg. Asturian, Sardinian, Friulian, Sorbian or Low German, are not)
+REGIONAL_LANGUAGES = {
+    'cat': 'Catalan',
+    'eus': 'Basque',
+    'glg': 'Galician',
+    'cym': 'Welsh',
+    'ltz': 'Luxembourgish',
+    'oci': 'Occitan',
+    'cos': 'Corsican',
+    'bre': 'Breton',
+    'fry': 'Western Frisian',
+    'gla': 'Scottish Gaelic',
+    'roh': 'Romansh',
+}
+
+LANGUAGE_NAMES = {**EU_LANGUAGES, **REGIONAL_LANGUAGES}
+
 # categorical palette (fixed order), combined with line styles for the
 # single plot showing all 24 languages: 8 hues x 3 line styles
 SERIES_COLORS = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100',
@@ -100,10 +120,16 @@ def load_shares(csv_path, years):
     # <other> and <unknown> sum up to 100%)
     data[SHARE_COLUMN] = (100.0 * data['pages']
                           / data.groupby('crawl')['pages'].transform('sum'))
-    missing = sorted(set(EU_LANGUAGES) - set(data['primary_language']))
+    available = set(data['primary_language'])
+    missing = sorted(set(EU_LANGUAGES) - available)
     if missing:
         sys.exit('Languages missing in {}: {}'.format(csv_path,
                                                       ', '.join(missing)))
+    languages = [lang for lang in LANGUAGE_NAMES if lang in available]
+    missing = sorted(set(REGIONAL_LANGUAGES) - available)
+    if missing:
+        print('Warning: regional languages missing in {}, skipped: {}'
+              .format(csv_path, ', '.join(missing)), file=sys.stderr)
 
     crawls = pandas.DataFrame({'crawl': data['crawl'].unique()})
     crawls['date'] = crawls['crawl'].map(crawl_date)
@@ -116,7 +142,7 @@ def load_shares(csv_path, years):
     crawls = crawls[crawls['date'] >= start]
 
     data = data[data['crawl'].isin(crawls['crawl'])
-                & data['primary_language'].isin(EU_LANGUAGES)]
+                & data['primary_language'].isin(languages)]
     shares = data.pivot(index='crawl', columns='primary_language',
                         values=SHARE_COLUMN)
     shares = shares.reindex(index=crawls['crawl'])
@@ -126,7 +152,7 @@ def load_shares(csv_path, years):
     shares.insert(0, 'date', pandas.to_datetime(crawls.set_index('crawl')['date']))
 
     # order languages by average share in the window (largest first)
-    order = shares[list(EU_LANGUAGES)].mean().sort_values(ascending=False).index
+    order = shares[languages].mean().sort_values(ascending=False).index
     return shares[['date'] + list(order)], list(order)
 
 
@@ -167,51 +193,83 @@ def plot_grid(shares, languages, img_path):
     - bars: change from the previous crawl, f(t) / f(t-1) - 1
     - line: change since the first crawl of the window, f(t) / f(0) - 1,
       i.e. whether the language is trending up or down overall
-    All panels use the same y-axis, so that languages can be compared."""
+    All panels use the same y-axis, so that languages can be compared.
+    Regional languages are marked by a grey italic title."""
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
 
     step = shares[languages].pct_change() * 100
     total = (shares[languages] / shares[languages].iloc[0] - 1) * 100
     base_crawl = shares.index[0]
-    ncols, nrows = 4, 6
-    fig, axes = plt.subplots(nrows, ncols, figsize=(14, 18),
+    eu = [lang for lang in languages if lang in EU_LANGUAGES]
+    # symmetric y-axis around 0, so that gains and losses look alike: large
+    # enough for all lines and the bars of the EU languages. Bars of small
+    # regional languages may exceed it, they are cut and labelled.
+    limit = max(total.abs().max().max(), step[eu].abs().max().max()) * 1.1
+
+    ncols = 4
+    nrows = -(-len(languages) // ncols)
+    height = 3.0 * nrows
+    # header (title, subtitle, legend) has a fixed height in inches
+    def y_from_top(inches):
+        return 1 - inches / height
+
+    fig, axes = plt.subplots(nrows, ncols, figsize=(14, height),
                              sharex=True, sharey=True)
     for ax, lang in zip(axes.flat, languages):
         ax.axhline(0, color=TEXT_SECONDARY, linewidth=0.8, zorder=2)
         # bars: blue for an increase, orange for a decrease
         values = step[lang].iloc[1:]
+        dates = shares['date'].iloc[1:]
         colors = [SERIES_COLORS[0] if v >= 0 else SERIES_COLORS[1]
                   for v in values]
-        ax.bar(shares['date'].iloc[1:], values, width=18, color=colors,
+        cut = 0.97 * limit
+        ax.bar(dates, values.clip(-cut, cut), width=18, color=colors,
                alpha=0.55, zorder=3)
+        # labels of cut bars, staggered so that neighbouring ones don't
+        # overlap
+        n_cut = 0
+        for date, value in zip(dates, values):
+            if abs(value) > cut:
+                y = (0.92 - 0.17 * (n_cut % 3)) * limit
+                ax.text(date + pandas.Timedelta(days=12),
+                        y if value > 0 else -y,
+                        change_formatter(value, None), fontsize=8,
+                        ha='left', va='top' if value > 0 else 'bottom',
+                        color=TEXT_PRIMARY, zorder=5,
+                        bbox=dict(boxstyle='square,pad=0.1', fc='white',
+                                  ec='none', alpha=0.8))
+                n_cut += 1
         # line: overall trend since the first crawl
         ax.plot(shares['date'], total[lang], '-o', color=TEXT_PRIMARY,
                 linewidth=1.6, markersize=2.5, zorder=4)
+        regional = lang not in EU_LANGUAGES
+        ax.set_title('{} ({})'.format(LANGUAGE_NAMES[lang], lang),
+                     loc='left', fontsize=12,
+                     color=TEXT_SECONDARY if regional else TEXT_PRIMARY,
+                     fontstyle='italic' if regional else 'normal')
         # absolute share in the latest crawl, for context
-        ax.set_title('{} ({})'.format(EU_LANGUAGES[lang], lang),
-                     loc='left', fontsize=12, color=TEXT_PRIMARY)
         ax.set_title(percent_formatter(shares[lang].iloc[-1], None),
                      loc='right', fontsize=10, color=TEXT_SECONDARY)
         set_date_axis(ax)
         style_axes(ax)
         ax.tick_params(labelsize=9)
-    # symmetric limits around 0, so that gains and losses look alike
-    limit = max(step.abs().max().max(), total.abs().max().max()) * 1.1
     axes.flat[0].set_ylim(-limit, limit)
     axes.flat[0].yaxis.set_major_locator(plt.MaxNLocator(5, symmetric=True))
     axes.flat[0].yaxis.set_major_formatter(FuncFormatter(change_formatter))
     for ax in axes.flat[len(languages):]:
         ax.set_visible(False)
-    fig.suptitle('Change in the share of HTML pages per EU language, {}'
-                 .format(window_title(shares)),
-                 x=0.01, y=0.995, ha='left', fontsize=16,
+    fig.suptitle('Change in the share of HTML pages per EU and regional '
+                 'language, {}'.format(window_title(shares)),
+                 x=0.01, y=y_from_top(0.09), ha='left', fontsize=16,
                  color=TEXT_PRIMARY)
-    fig.text(0.01, 0.982,
+    fig.text(0.01, y_from_top(0.32),
              'Relative change of the percentage of page captures (primary '
-             'language detected by CLD2). Same y-axis in all panels.\n'
-             'Top right: share of the language in {}.'
-             .format(shares.index[-1]),
+             'language detected by CLD2). Same y-axis in all panels; '
+             'bars beyond it are cut and labelled.\n'
+             'Grey italic titles: regional or minority languages, not '
+             'official EU languages. Top right: share of the language in '
+             '{}.'.format(shares.index[-1]),
              ha='left', va='top', fontsize=11, color=TEXT_SECONDARY,
              linespacing=1.5)
     handles = [
@@ -223,10 +281,11 @@ def plot_grid(shares, languages, img_path):
         Patch(color=SERIES_COLORS[1], alpha=0.55,
               label='decrease from the previous crawl'),
     ]
-    fig.legend(handles=handles, loc='upper left', bbox_to_anchor=(0.005, 0.952),
+    fig.legend(handles=handles, loc='upper left',
+               bbox_to_anchor=(0.005, y_from_top(0.86)),
                ncol=3, frameon=False, fontsize=10.5, labelcolor=TEXT_PRIMARY,
                handlelength=2.2)
-    fig.tight_layout(rect=(0, 0, 1, 0.93), h_pad=2.0)
+    fig.tight_layout(rect=(0, 0, 1, y_from_top(1.26)), h_pad=2.0)
     fig.savefig(img_path, dpi=DPI, facecolor='white')
     plt.close(fig)
 
@@ -248,6 +307,7 @@ def spread_labels(values, min_gap):
 def plot_log(shares, languages, img_path):
     import numpy
 
+    languages = [lang for lang in languages if lang in EU_LANGUAGES]
     fig, ax = plt.subplots(figsize=(12, 10))
     last = shares.iloc[-1]
     label_y = spread_labels([numpy.log10(last[lang]) for lang in languages],
@@ -259,7 +319,7 @@ def plot_log(shares, languages, img_path):
         style = LINE_STYLES[i // len(SERIES_COLORS)]
         ax.plot(shares['date'], shares[lang], linestyle=style, color=color,
                 linewidth=1.8, marker='o', markersize=2.5,
-                label='{} ({})'.format(EU_LANGUAGES[lang], lang), zorder=3)
+                label='{} ({})'.format(LANGUAGE_NAMES[lang], lang), zorder=3)
         y = 10 ** label_y[i]
         ax.plot([x_end, x_label], [last[lang], y], color=color,
                 linewidth=0.6, linestyle=style, zorder=2)

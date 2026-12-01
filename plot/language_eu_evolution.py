@@ -16,7 +16,7 @@ plots/language, shown on the page plots/language/eu-languages.md):
   showing the relative change of the share from one crawl to the next,
   f(t)/f(t-1) - 1 (bars), and since the first crawl of the window,
   f(t)/f(0) - 1 (line), on the same y-axis for all languages
-- eu-languages-log.png: the 24 EU languages in a single plot on a log scale
+- eu-languages-log.png: all languages in a single plot on a log scale
 
 Only pandas and matplotlib are required (no crawlstats / mrjob).
 
@@ -100,6 +100,7 @@ LINE_STYLES = ['-', '--', ':']
 TEXT_PRIMARY = '#1f1f1e'
 TEXT_SECONDARY = '#5f5e5a'
 GRID_COLOR = '#E6E6E6'
+REGIONAL_COLOR = '#8a8984'
 DPI = 150  # figures are 12-14 inches wide: ~2000 px, like the other plots
 
 
@@ -307,25 +308,35 @@ def spread_labels(values, min_gap):
 def plot_log(shares, languages, img_path):
     import numpy
 
-    languages = [lang for lang in languages if lang in EU_LANGUAGES]
-    fig, ax = plt.subplots(figsize=(12, 10))
+    # EU languages in color (8 hues x 3 line styles), regional languages
+    # as thin grey dashed lines
+    fig, ax = plt.subplots(figsize=(12, 12))
     last = shares.iloc[-1]
     label_y = spread_labels([numpy.log10(last[lang]) for lang in languages],
                             min_gap=0.075)
     x_end = shares['date'].iloc[-1]
     x_label = x_end + pandas.Timedelta(days=25)
+    i_eu = 0
     for i, lang in enumerate(languages):
-        color = SERIES_COLORS[i % len(SERIES_COLORS)]
-        style = LINE_STYLES[i // len(SERIES_COLORS)]
+        if lang in EU_LANGUAGES:
+            color = SERIES_COLORS[i_eu % len(SERIES_COLORS)]
+            style = LINE_STYLES[i_eu // len(SERIES_COLORS)]
+            width, marker, text_color, text_style = 1.8, 'o', TEXT_PRIMARY, 'normal'
+            i_eu += 1
+        else:
+            color, style = REGIONAL_COLOR, '--'
+            width, marker, text_color, text_style = 1.2, None, TEXT_SECONDARY, 'italic'
         ax.plot(shares['date'], shares[lang], linestyle=style, color=color,
-                linewidth=1.8, marker='o', markersize=2.5,
-                label='{} ({})'.format(LANGUAGE_NAMES[lang], lang), zorder=3)
+                linewidth=width, marker=marker, markersize=2.5,
+                label='{} ({})'.format(LANGUAGE_NAMES[lang], lang),
+                zorder=3 if lang in EU_LANGUAGES else 2)
         y = 10 ** label_y[i]
         ax.plot([x_end, x_label], [last[lang], y], color=color,
                 linewidth=0.6, linestyle=style, zorder=2)
         ax.text(x_label + pandas.Timedelta(days=5), y,
                 '{} {}'.format(lang, percent_formatter(last[lang], None)),
-                va='center', ha='left', fontsize=9, color=TEXT_PRIMARY)
+                va='center', ha='left', fontsize=9, color=text_color,
+                fontstyle=text_style)
     ax.set_yscale('log')
     ax.yaxis.set_major_formatter(FuncFormatter(percent_formatter))
     ax.set_xlim(shares['date'].iloc[0] - pandas.Timedelta(days=15),
@@ -338,9 +349,13 @@ def plot_log(shares, languages, img_path):
     style_axes(ax)
     ax.grid(True, which='minor', axis='y', linewidth=0.4, color=GRID_COLOR)
     ax.set_ylabel('Share of HTML pages (log scale)', color=TEXT_SECONDARY)
-    ax.set_title('Share of HTML pages per EU language, {}'
+    ax.set_title('Share of HTML pages per EU and regional language, {}'
                  .format(window_title(shares)),
-                 loc='left', fontsize=15, color=TEXT_PRIMARY, pad=14)
+                 loc='left', fontsize=15, color=TEXT_PRIMARY, pad=28)
+    ax.text(0, 1.012, 'Grey dashed lines, italic labels: regional or '
+            'minority languages, not official EU languages.',
+            transform=ax.transAxes, ha='left', va='bottom', fontsize=10.5,
+            color=TEXT_SECONDARY)
     ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.08), ncol=4,
               frameon=False, fontsize=9, labelcolor=TEXT_PRIMARY,
               handlelength=3)

@@ -16,9 +16,9 @@ For example, +10% means that the share of the language is 10% higher (2.0% inste
 
 ![Change in the share of HTML pages per EU language from crawl to crawl and since the first crawl, one panel per EU or regional language](./eu-languages-grid.png)
 
-The second plot shows the "position" of all 24 languages on a logarithmic scale, to compare the share of languages with each other. 
+The second plot shows the "position" of all languages (24 EU languages, regional languages as grey dashed lines) on a logarithmic scale, to compare the share of languages with each other. 
 Each line is labelled with the language code and its share in the crawl.
 
-![Share of HTML pages per EU language, all languages on a log scale](./eu-languages-log.png)
+![Share of HTML pages per EU and regional language, all languages on a log scale](./eu-languages-log.png)
 
 The underlying data is provided in the CSV ([eu-languages-share.csv](./eu-languages-share.csv)).

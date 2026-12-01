@@ -209,7 +209,7 @@ def plot_grid(shares, languages, img_path):
     # regional languages may exceed it, they are cut and labelled.
     limit = max(total.abs().max().max(), step[eu].abs().max().max()) * 1.1
 
-    ncols = 4
+    ncols = 3
     nrows = -(-len(languages) // ncols)
     height = 3.0 * nrows
     # header (title, subtitle, legend) has a fixed height in inches
@@ -259,8 +259,10 @@ def plot_grid(shares, languages, img_path):
     axes.flat[0].set_ylim(-limit, limit)
     axes.flat[0].yaxis.set_major_locator(plt.MaxNLocator(5, symmetric=True))
     axes.flat[0].yaxis.set_major_formatter(FuncFormatter(change_formatter))
-    for ax in axes.flat[len(languages):]:
-        ax.set_visible(False)
+    for i in range(len(languages), nrows * ncols):
+        axes.flat[i].set_visible(False)
+        # shared x-axis: show the date labels on the panel above the gap
+        axes.flat[i - ncols].xaxis.set_tick_params(labelbottom=True)
     fig.suptitle('Change in the share of HTML pages per EU and regional '
                  'language, {}'.format(window_title(shares)),
                  x=0.01, y=y_from_top(0.09), ha='left', fontsize=16,

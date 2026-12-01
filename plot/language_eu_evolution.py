@@ -196,6 +196,7 @@ def plot_grid(shares, languages, img_path):
       i.e. whether the language is trending up or down overall
     All panels use the same y-axis, so that languages can be compared.
     Regional languages are marked by a grey italic title."""
+    from matplotlib.legend_handler import HandlerTuple
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
 
@@ -273,20 +274,21 @@ def plot_grid(shares, languages, img_path):
              '{}.'.format(shares.index[-1]),
              ha='left', va='top', fontsize=11, color=TEXT_SECONDARY,
              linespacing=1.5)
-    handles = [
-        Line2D([], [], color=TEXT_PRIMARY, linewidth=1.6, marker='o',
-               markersize=2.5,
-               label='since {}: f(t) / f(0) - 1'.format(base_crawl)),
-        Patch(color=SERIES_COLORS[0], alpha=0.55,
-              label='increase from the previous crawl: f(t) / f(t-1) - 1'),
-        Patch(color=SERIES_COLORS[1], alpha=0.55,
-              label='decrease from the previous crawl'),
-    ]
-    fig.legend(handles=handles, loc='upper left',
-               bbox_to_anchor=(0.005, y_from_top(0.86)),
-               ncol=3, frameon=False, fontsize=10.5, labelcolor=TEXT_PRIMARY,
-               handlelength=2.2)
-    fig.tight_layout(rect=(0, 0, 1, y_from_top(1.26)), h_pad=2.0)
+    # one legend entry for the bars (blue and orange patch), one for the line
+    bars = (Patch(color=SERIES_COLORS[0], alpha=0.55),
+            Patch(color=SERIES_COLORS[1], alpha=0.55))
+    line = Line2D([], [], color=TEXT_PRIMARY, linewidth=1.6, marker='o',
+                  markersize=2.5)
+    fig.legend([bars, line],
+               ['bars: change from the previous crawl, f(t) / f(t-1) - 1 '
+                '(blue: increase, orange: decrease)',
+                'line: overall trend, change since {}, f(t) / f(0) - 1'
+                .format(base_crawl)],
+               handler_map={tuple: HandlerTuple(ndivide=None, pad=0.3)},
+               loc='upper left', bbox_to_anchor=(0.005, y_from_top(0.78)),
+               ncol=1, frameon=False, fontsize=10.5, labelcolor=TEXT_PRIMARY,
+               handlelength=2.6)
+    fig.tight_layout(rect=(0, 0, 1, y_from_top(1.45)), h_pad=2.0)
     fig.savefig(img_path, dpi=DPI, facecolor='white')
     plt.close(fig)
 

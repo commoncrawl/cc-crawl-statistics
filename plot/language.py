@@ -14,12 +14,16 @@ Language statistics (primary language of HTML pages detected by CLD2):
     f(t)/f(t-1) - 1 (bars), and since the first crawl of the window,
     f(t)/f(0) - 1 (line), on the same y-axis for all languages
   - eu-languages-log.png: all languages in a single plot on a log scale
+  - eu-language-panels/<code>.png: the panels of the grid as one image per
+    language, and eu-languages-panels.html, the HTML fragment included by
+    the page to show them with a search box (by language code or name)
 
 Usage:
     zcat stats/excerpt/language.json.gz | python3 plot/language.py [crawl...]
 """
 
 import datetime
+import html
 import os
 import sys
 
@@ -83,6 +87,19 @@ REGIONAL_LANGUAGES = {
 }
 
 LANGUAGE_NAMES = {**EU_LANGUAGES, **REGIONAL_LANGUAGES}
+
+# ISO 639-1 codes, so that the languages can also be searched on the web
+# page by their two-letter code (en, pt, ...)
+ISO_639_1 = {
+    'bul': 'bg', 'hrv': 'hr', 'ces': 'cs', 'dan': 'da', 'nld': 'nl',
+    'eng': 'en', 'est': 'et', 'fin': 'fi', 'fra': 'fr', 'deu': 'de',
+    'ell': 'el', 'hun': 'hu', 'gle': 'ga', 'ita': 'it', 'lav': 'lv',
+    'lit': 'lt', 'mlt': 'mt', 'pol': 'pl', 'por': 'pt', 'ron': 'ro',
+    'slk': 'sk', 'slv': 'sl', 'spa': 'es', 'swe': 'sv',
+    'cat': 'ca', 'eus': 'eu', 'glg': 'gl', 'cym': 'cy', 'ltz': 'lb',
+    'oci': 'oc', 'cos': 'co', 'bre': 'br', 'fry': 'fy', 'gla': 'gd',
+    'roh': 'rm',
+}
 
 # categorical palette (fixed order), combined with line styles for the
 # single plot showing all 24 languages: 8 hues x 3 line styles
@@ -182,6 +199,69 @@ def change_formatter(value, _pos):
     return '{:+g}%'.format(round(value))
 
 
+def relative_changes(shares, languages):
+    """Relative change (in %) of the share f of every language:
+    - step: change from the previous crawl, f(t) / f(t-1) - 1
+    - total: change since the first crawl of the window, f(t) / f(0) - 1
+    and the limit of the y-axis shared by all languages."""
+    step = shares[languages].pct_change() * 100
+    total = (shares[languages] / shares[languages].iloc[0] - 1) * 100
+    eu = [lang for lang in languages if lang in EU_LANGUAGES]
+    # symmetric y-axis around 0, so that gains and losses look alike: large
+    # enough for all lines and the bars of the EU languages. Bars of small
+    # regional languages may exceed it, they are cut and labelled.
+    limit = max(total.abs().max().max(), step[eu].abs().max().max()) * 1.1
+    return step, total, limit
+
+
+def draw_panel(ax, shares, step, total, lang, limit):
+    """Bars (change from the previous crawl) and line (overall trend) of
+    one language. Regional languages are marked by a grey italic title."""
+    ax.axhline(0, color=TEXT_SECONDARY, linewidth=0.8, zorder=2)
+    # bars: blue for an increase, orange for a decrease
+    values = step[lang].iloc[1:]
+    dates = shares['date'].iloc[1:]
+    colors = [SERIES_COLORS[0] if v >= 0 else SERIES_COLORS[1]
+              for v in values]
+    cut = 0.97 * limit
+    ax.bar(dates, values.clip(-cut, cut), width=18, color=colors,
+           alpha=0.55, zorder=3)
+    # labels of cut bars, staggered so that neighbouring ones don't
+    # overlap
+    n_cut = 0
+    for date, value in zip(dates, values):
+        if abs(value) > cut:
+            y = (0.92 - 0.17 * (n_cut % 3)) * limit
+            ax.text(date + pandas.Timedelta(days=12),
+                    y if value > 0 else -y,
+                    change_formatter(value, None), fontsize=8,
+                    ha='left', va='top' if value > 0 else 'bottom',
+                    color=TEXT_PRIMARY, zorder=5,
+                    bbox=dict(boxstyle='square,pad=0.1', fc='white',
+                              ec='none', alpha=0.8))
+            n_cut += 1
+    # line: overall trend since the first crawl
+    ax.plot(shares['date'], total[lang], '-o', color=TEXT_PRIMARY,
+            linewidth=1.6, markersize=2.5, zorder=4)
+    regional = lang not in EU_LANGUAGES
+    ax.set_title('{} ({})'.format(LANGUAGE_NAMES[lang], lang),
+                 loc='left', fontsize=12,
+                 color=TEXT_SECONDARY if regional else TEXT_PRIMARY,
+                 fontstyle='italic' if regional else 'normal')
+    # absolute share in the latest crawl, for context
+    ax.set_title(percent_formatter(shares[lang].iloc[-1], None),
+                 loc='right', fontsize=10, color=TEXT_SECONDARY)
+    set_date_axis(ax)
+    style_axes(ax)
+    ax.tick_params(labelsize=9)
+
+
+def set_change_axis(ax, limit):
+    ax.set_ylim(-limit, limit)
+    ax.yaxis.set_major_locator(plt.MaxNLocator(5, symmetric=True))
+    ax.yaxis.set_major_formatter(FuncFormatter(change_formatter))
+
+
 def plot_grid(shares, languages, img_path):
     """One panel per language, both in % relative change of the share f:
     - bars: change from the previous crawl, f(t) / f(t-1) - 1
@@ -193,14 +273,8 @@ def plot_grid(shares, languages, img_path):
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
 
-    step = shares[languages].pct_change() * 100
-    total = (shares[languages] / shares[languages].iloc[0] - 1) * 100
+    step, total, limit = relative_changes(shares, languages)
     base_crawl = shares.index[0]
-    eu = [lang for lang in languages if lang in EU_LANGUAGES]
-    # symmetric y-axis around 0, so that gains and losses look alike: large
-    # enough for all lines and the bars of the EU languages. Bars of small
-    # regional languages may exceed it, they are cut and labelled.
-    limit = max(total.abs().max().max(), step[eu].abs().max().max()) * 1.1
 
     ncols = 3
     nrows = -(-len(languages) // ncols)
@@ -212,46 +286,8 @@ def plot_grid(shares, languages, img_path):
     fig, axes = plt.subplots(nrows, ncols, figsize=(14, height),
                              sharex=True, sharey=True)
     for ax, lang in zip(axes.flat, languages):
-        ax.axhline(0, color=TEXT_SECONDARY, linewidth=0.8, zorder=2)
-        # bars: blue for an increase, orange for a decrease
-        values = step[lang].iloc[1:]
-        dates = shares['date'].iloc[1:]
-        colors = [SERIES_COLORS[0] if v >= 0 else SERIES_COLORS[1]
-                  for v in values]
-        cut = 0.97 * limit
-        ax.bar(dates, values.clip(-cut, cut), width=18, color=colors,
-               alpha=0.55, zorder=3)
-        # labels of cut bars, staggered so that neighbouring ones don't
-        # overlap
-        n_cut = 0
-        for date, value in zip(dates, values):
-            if abs(value) > cut:
-                y = (0.92 - 0.17 * (n_cut % 3)) * limit
-                ax.text(date + pandas.Timedelta(days=12),
-                        y if value > 0 else -y,
-                        change_formatter(value, None), fontsize=8,
-                        ha='left', va='top' if value > 0 else 'bottom',
-                        color=TEXT_PRIMARY, zorder=5,
-                        bbox=dict(boxstyle='square,pad=0.1', fc='white',
-                                  ec='none', alpha=0.8))
-                n_cut += 1
-        # line: overall trend since the first crawl
-        ax.plot(shares['date'], total[lang], '-o', color=TEXT_PRIMARY,
-                linewidth=1.6, markersize=2.5, zorder=4)
-        regional = lang not in EU_LANGUAGES
-        ax.set_title('{} ({})'.format(LANGUAGE_NAMES[lang], lang),
-                     loc='left', fontsize=12,
-                     color=TEXT_SECONDARY if regional else TEXT_PRIMARY,
-                     fontstyle='italic' if regional else 'normal')
-        # absolute share in the latest crawl, for context
-        ax.set_title(percent_formatter(shares[lang].iloc[-1], None),
-                     loc='right', fontsize=10, color=TEXT_SECONDARY)
-        set_date_axis(ax)
-        style_axes(ax)
-        ax.tick_params(labelsize=9)
-    axes.flat[0].set_ylim(-limit, limit)
-    axes.flat[0].yaxis.set_major_locator(plt.MaxNLocator(5, symmetric=True))
-    axes.flat[0].yaxis.set_major_formatter(FuncFormatter(change_formatter))
+        draw_panel(ax, shares, step, total, lang, limit)
+    set_change_axis(axes.flat[0], limit)
     for i in range(len(languages), nrows * ncols):
         axes.flat[i].set_visible(False)
         # shared x-axis: show the date labels on the panel above the gap
@@ -361,6 +397,93 @@ def plot_log(shares, languages, img_path):
     plt.close(fig)
 
 
+PANEL_DIR = 'eu-language-panels'
+PANEL_HTML = 'eu-languages-panels.html'
+
+
+def plot_panels(shares, languages, outdir):
+    """One image per language (same panel as in the grid, on the same
+    y-axis for all languages, so that they stay comparable), written to
+    outdir/PANEL_DIR/<code>.png. Returns the image paths relative to
+    outdir, in the order of the languages (by share)."""
+    step, total, limit = relative_changes(shares, languages)
+    os.makedirs(os.path.join(outdir, PANEL_DIR), exist_ok=True)
+    paths = []
+    for lang in languages:
+        fig, ax = plt.subplots(figsize=(6.4, 3.4))
+        draw_panel(ax, shares, step, total, lang, limit)
+        set_change_axis(ax, limit)
+        fig.tight_layout()
+        path = '{}/{}.png'.format(PANEL_DIR, lang)
+        fig.savefig(os.path.join(outdir, path), dpi=DPI, facecolor='white')
+        plt.close(fig)
+        paths.append(path)
+    return paths
+
+
+# filters the panels by the words typed into the search box: a panel is
+# shown if a word is its ISO 639-3 or 639-1 code, or the beginning (at least
+# three letters) of a word of its name. Panels keep the order by share.
+PANEL_SEARCH_SCRIPT = """<script>
+(function () {
+  var input = document.getElementById('language-search');
+  var panels = document.querySelectorAll('#language-panels .language-panel');
+  var empty = document.getElementById('language-search-empty');
+  function matches(panel, word) {
+    if (panel.dataset.codes.split(' ').indexOf(word) >= 0) return true;
+    if (word.length < 3) return false;
+    return panel.dataset.name.split(' ').some(function (part) {
+      return part.indexOf(word) === 0;
+    });
+  }
+  function filter() {
+    var words = input.value.toLowerCase().split(/[\\s,;]+/).filter(Boolean);
+    var shown = 0;
+    panels.forEach(function (panel) {
+      var show = words.length === 0 || words.some(function (word) {
+        return matches(panel, word);
+      });
+      panel.hidden = !show;
+      if (show) shown++;
+    });
+    empty.hidden = shown > 0;
+  }
+  input.addEventListener('input', filter);
+  filter();
+})();
+</script>
+"""
+
+
+def write_panels_html(shares, languages, paths, html_path):
+    """HTML fragment included by the page plots/language/eu-languages.md:
+    a search box and the images of all languages, ordered by share."""
+    lines = ['<p><input type="search" id="language-search" '
+             'placeholder="Search languages, e.g. en pt" '
+             'aria-label="Search languages by code or name" '
+             'style="width: 100%; box-sizing: border-box;"></p>',
+             '<p id="language-search-empty" hidden>'
+             'No language matches the search.</p>',
+             '<div id="language-panels">']
+    for lang, path in zip(languages, paths):
+        name = LANGUAGE_NAMES[lang]
+        kind = ('official EU language' if lang in EU_LANGUAGES
+                else 'regional or minority language')
+        alt = ('{} ({}), {}: change of the share of HTML pages from crawl '
+               'to crawl and since {}; share in {}: {}').format(
+                   name, lang, kind, shares.index[0], shares.index[-1],
+                   percent_formatter(shares[lang].iloc[-1], None))
+        lines.append(
+            '<div class="language-panel" data-codes="{} {}" data-name="{}">'
+            '<img src="{}" alt="{}" loading="lazy" '
+            'style="width: 100%; height: auto;"></div>'.format(
+                lang, ISO_639_1[lang], html.escape(name.lower()),
+                html.escape(path), html.escape(alt)))
+    lines.append('</div>')
+    with open(html_path, 'w') as f:
+        f.write('\n'.join(lines) + '\n' + PANEL_SEARCH_SCRIPT)
+
+
 def plot_eu_languages(csv_path, outdir, years=2):
     """Evolution of the EU and regional languages over the last years,
     read from the language table (csv_path) written by
@@ -381,6 +504,13 @@ def plot_eu_languages(csv_path, outdir, years=2):
         with plt.style.context('default'):
             func(shares, languages, path)
         print('Wrote', path)
+    with plt.style.context('default'):
+        paths = plot_panels(shares, languages, outdir)
+    print('Wrote {} images to {}'.format(len(paths),
+                                        os.path.join(outdir, PANEL_DIR)))
+    html_out = os.path.join(outdir, PANEL_HTML)
+    write_panels_html(shares, languages, paths, html_out)
+    print('Wrote', html_out)
 
 
 class LanguageStats(TabularStats):

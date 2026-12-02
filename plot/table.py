@@ -265,7 +265,8 @@ def evolution_shares(data, spec, years):
     """Share of pages (%) per crawl of the type values of spec in the crawls
     of the last years, from TabularStats.percentage_data. Returns the shares
     (one row per crawl, column 'date' and one column per type value) and the
-    type values, ordered by their average share (largest first)."""
+    type values, ordered by their share in the latest crawl (largest
+    first)."""
     available = set(data['type'])
     missing = sorted(set(spec.main) - available)
     if missing:
@@ -297,7 +298,7 @@ def evolution_shares(data, spec, years):
               file=sys.stderr)
     shares.insert(0, 'date', pandas.to_datetime(crawls.set_index('crawl')['date']))
 
-    order = shares[values].mean().sort_values(ascending=False).index
+    order = shares[values].iloc[-1].sort_values(ascending=False).index
     return shares[['date'] + list(order)], list(order)
 
 
@@ -306,6 +307,14 @@ def percent_formatter(value, _pos):
         return '0%'
     if abs(value) >= 1:
         return '{:g}%'.format(round(value, 1))
+    return '{:.2g}%'.format(value)
+
+
+def share_label(value):
+    """Share as label, with a fixed number of decimals for shares of 1% and
+    more (42.6%, 43.0%) and 2 significant digits for smaller ones (0.0034%)."""
+    if abs(value) >= 1:
+        return '{:.1f}%'.format(value)
     return '{:.2g}%'.format(value)
 
 
@@ -327,6 +336,12 @@ def style_axes(ax):
 def set_date_axis(ax):
     ax.xaxis.set_major_locator(mdates.MonthLocator(bymonth=[1, 7]))
     ax.xaxis.set_major_formatter(mdates.DateFormatter('%b\n%Y'))
+
+
+def first_last_share(shares, value):
+    """Share in the first and in the latest crawl, eg. "2.4% → 2.5%"."""
+    return '{} → {}'.format(share_label(shares[value].iloc[0]),
+                            share_label(shares[value].iloc[-1]))
 
 
 def window_title(shares):
@@ -381,8 +396,8 @@ def draw_panel(ax, shares, step, total, value, limit, spec):
                  loc='left', fontsize=12,
                  color=TEXT_SECONDARY if secondary else TEXT_PRIMARY,
                  fontstyle='italic' if secondary else 'normal')
-    # absolute share in the latest crawl, for context
-    ax.set_title(percent_formatter(shares[value].iloc[-1], None),
+    # absolute share in the first and the latest crawl, for context
+    ax.set_title(first_last_share(shares, value),
                  loc='right', fontsize=10, color=TEXT_SECONDARY)
     set_date_axis(ax)
     style_axes(ax)
@@ -431,8 +446,9 @@ def plot_evolution_grid(shares, values, spec, img_path):
     fig.text(0.01, y_from_top(0.32),
              'Relative change of the percentage of page captures ({}). '
              'Same y-axis in all panels; bars beyond it are cut and '
-             'labelled.\n{}Top right: share of the {} in {}.'
-             .format(spec.source, note, spec.singular, shares.index[-1]),
+             'labelled.\n{}Top right: share of the {} in {} → {}.'
+             .format(spec.source, note, spec.singular, shares.index[0],
+                     shares.index[-1]),
              ha='left', va='top', fontsize=11, color=TEXT_SECONDARY,
              linespacing=1.5)
     # one legend entry for the bars (blue and orange patch), one for the line
@@ -497,7 +513,7 @@ def plot_evolution_log(shares, values, spec, img_path):
         ax.plot([x_end, x_label], [last[value], y], color=color,
                 linewidth=0.6, linestyle=style, zorder=2)
         ax.text(x_label + pandas.Timedelta(days=5), y,
-                '{} {}'.format(value, percent_formatter(last[value], None)),
+                '{} {}'.format(value, share_label(last[value])),
                 va='center', ha='left', fontsize=9, color=text_color,
                 fontstyle=text_style)
     ax.set_yscale('log')
@@ -532,7 +548,7 @@ def plot_evolution_panels(shares, values, spec, outdir):
     """One image per type value (same panel as in the grid, on the same
     y-axis for all type values, so that they stay comparable), written to
     outdir/<panel_dir>/<value>.png. Returns the image paths relative to
-    outdir, in the order of the type values (by share)."""
+    outdir, in the order of the type values (by latest share)."""
     step, total, limit = relative_changes(shares, values, spec)
     os.makedirs(os.path.join(outdir, spec.panel_dir), exist_ok=True)
     paths = []
@@ -552,7 +568,7 @@ def plot_evolution_panels(shares, values, spec, outdir):
 # filters the panels by the words typed into the search box: a panel is
 # shown if a word is one of its codes (type value or alias), or the
 # beginning (at least three letters) of a word of its name. Panels keep the
-# order by share.
+# order by the share in the latest crawl.
 EVOLUTION_SEARCH_SCRIPT = """<script>
 (function () {
   var input = document.getElementById('evolution-search');
@@ -586,7 +602,7 @@ EVOLUTION_SEARCH_SCRIPT = """<script>
 
 def write_evolution_html(shares, values, spec, paths, html_path):
     """HTML fragment to be included by a web page: a search box and the
-    images of all type values, ordered by share."""
+    images of all type values, ordered by the share in the latest crawl."""
     example = ''
     if spec.search_example:
         example = ', e.g. ' + spec.search_example
@@ -602,10 +618,11 @@ def write_evolution_html(shares, values, spec, paths, html_path):
         name = spec.names[value]
         kind = spec.main_kind if value in spec.main else spec.secondary_kind
         alt = ('{} ({}){}: change of the share of HTML pages from crawl '
-               'to crawl and since {}; share in {}: {}').format(
+               'to crawl and since {}; share in {}: {}, in {}: {}').format(
                    name, value, ', ' + kind if kind else '',
-                   shares.index[0], shares.index[-1],
-                   percent_formatter(shares[value].iloc[-1], None))
+                   shares.index[0], shares.index[0],
+                   share_label(shares[value].iloc[0]),
+                   shares.index[-1], share_label(shares[value].iloc[-1]))
         codes = ' '.join([value] + spec.aliases.get(value, '').split())
         lines.append(
             '<div class="evolution-panel" data-codes="{}" data-name="{}">'

@@ -15,7 +15,8 @@ plots/language, shown on the page plots/language/eu-languages.md):
   regional languages),
   showing the relative change of the share from one crawl to the next,
   f(t)/f(t-1) - 1 (bars), and since the first crawl of the window,
-  f(t)/f(0) - 1 (line), on the same y-axis for all languages
+  f(t)/f(0) - 1 (line); the y-axis is shared by the languages of a row
+  (languages of similar share, as they are ordered by share)
 - eu-languages-log.png: all languages in a single plot on a log scale
 
 Only pandas and matplotlib are required (no crawlstats / mrjob).
@@ -194,7 +195,9 @@ def plot_grid(shares, languages, img_path):
     - bars: change from the previous crawl, f(t) / f(t-1) - 1
     - line: change since the first crawl of the window, f(t) / f(0) - 1,
       i.e. whether the language is trending up or down overall
-    All panels use the same y-axis, so that languages can be compared.
+    Languages are ordered by share, so a row holds languages of similar
+    size and volatility: the panels of a row share the y-axis, scaled to
+    that row, so that the small changes of the large languages stay visible.
     Regional languages are marked by a grey italic title."""
     from matplotlib.legend_handler import HandlerTuple
     from matplotlib.lines import Line2D
@@ -203,22 +206,29 @@ def plot_grid(shares, languages, img_path):
     step = shares[languages].pct_change() * 100
     total = (shares[languages] / shares[languages].iloc[0] - 1) * 100
     base_crawl = shares.index[0]
-    eu = [lang for lang in languages if lang in EU_LANGUAGES]
-    # symmetric y-axis around 0, so that gains and losses look alike: large
-    # enough for all lines and the bars of the EU languages. Bars of small
-    # regional languages may exceed it, they are cut and labelled.
-    limit = max(total.abs().max().max(), step[eu].abs().max().max()) * 1.1
-
     ncols = 3
     nrows = -(-len(languages) // ncols)
+    # symmetric y-axis around 0 per row, so that gains and losses look alike:
+    # large enough for the lines and the bars of the EU languages of the row.
+    # Bars of small regional languages may exceed it, they are cut and
+    # labelled.
+    limits = []
+    for row in range(nrows):
+        row_langs = languages[row * ncols:(row + 1) * ncols]
+        eu = [lang for lang in row_langs if lang in EU_LANGUAGES]
+        limit = total[row_langs].abs().max().max()
+        if eu:
+            limit = max(limit, step[eu].abs().max().max())
+        limits.append(limit * 1.1)
     height = 3.0 * nrows
     # header (title, subtitle, legend) has a fixed height in inches
     def y_from_top(inches):
         return 1 - inches / height
 
     fig, axes = plt.subplots(nrows, ncols, figsize=(14, height),
-                             sharex=True, sharey=True)
-    for ax, lang in zip(axes.flat, languages):
+                             sharex=True, sharey='row')
+    for i, (ax, lang) in enumerate(zip(axes.flat, languages)):
+        limit = limits[i // ncols]
         ax.axhline(0, color=TEXT_SECONDARY, linewidth=0.8, zorder=2)
         # bars: blue for an increase, orange for a decrease
         values = step[lang].iloc[1:]
@@ -256,9 +266,11 @@ def plot_grid(shares, languages, img_path):
         set_date_axis(ax)
         style_axes(ax)
         ax.tick_params(labelsize=9)
-    axes.flat[0].set_ylim(-limit, limit)
-    axes.flat[0].yaxis.set_major_locator(plt.MaxNLocator(5, symmetric=True))
-    axes.flat[0].yaxis.set_major_formatter(FuncFormatter(change_formatter))
+    for row, limit in enumerate(limits):
+        ax = axes[row, 0]
+        ax.set_ylim(-limit, limit)
+        ax.yaxis.set_major_locator(plt.MaxNLocator(5, symmetric=True))
+        ax.yaxis.set_major_formatter(FuncFormatter(change_formatter))
     for i in range(len(languages), nrows * ncols):
         axes.flat[i].set_visible(False)
         # shared x-axis: show the date labels on the panel above the gap
@@ -269,8 +281,8 @@ def plot_grid(shares, languages, img_path):
                  color=TEXT_PRIMARY)
     fig.text(0.01, y_from_top(0.32),
              'Relative change of the percentage of page captures (primary '
-             'language detected by CLD2). Same y-axis in all panels; '
-             'bars beyond it are cut and labelled.\n'
+             'language detected by CLD2). Y-axis scaled per row; bars '
+             'beyond it are cut and labelled.\n'
              'Grey italic titles: regional or minority languages, not '
              'official EU languages. Top right: share of the language in '
              '{}.'.format(shares.index[-1]),

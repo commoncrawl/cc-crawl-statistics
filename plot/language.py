@@ -22,7 +22,6 @@ Usage:
     zcat stats/excerpt/language.json.gz | python3 plot/language.py [crawl...]
 """
 
-import datetime
 import html
 import os
 import sys
@@ -63,12 +62,6 @@ EU_LANGUAGES = {
     'spa': 'Spanish',
     'swe': 'Swedish',
 }
-
-# share of pages per crawl, recomputed from the page counts: the column
-# %pages/crawl in languages.csv is rounded to 4 decimals, which leaves only
-# one or two significant digits for small languages (eg. Maltese: 0.0032)
-# and hides small crawl-to-crawl changes
-SHARE_COLUMN = 'share'
 
 # regional and minority languages of Europe which are detected by CLD2
 # (others, eg. Asturian, Sardinian, Friulian, Sorbian or Low German, are not)
@@ -114,37 +107,27 @@ REGIONAL_COLOR = '#8a8984'
 DPI = 150  # figures are 12-14 inches wide: ~2000 px, like the other plots
 
 
-def crawl_date(crawl):
-    """Monday of the ISO week of a crawl named CC-MAIN-YYYY-WW
-    (same as MonthlyCrawl.date_of in crawlstats.py)."""
-    parts = crawl.split('-')
-    if len(parts) != 4 or len(parts[3]) != 2:
-        # early crawls (CC-MAIN-2008-2009, CC-MAIN-2012, ...) are
-        # far outside any recent window
-        return None
-    return datetime.date.fromisocalendar(int(parts[2]), int(parts[3]), 1)
-
-
-def load_shares(csv_path, years):
-    data = pandas.read_csv(csv_path, keep_default_na=False)
-    # same as %pages/crawl, but not rounded (all rows of a crawl incl.
+def compute_shares(type_stats, years):
+    """Share of pages (%) per crawl of the EU and regional languages, from
+    the page counts per crawl and language (LanguageStats.type_stats)."""
+    data = type_stats.groupby(['crawl', 'type'], as_index=False)['pages'].sum()
+    # same as %pages/crawl in languages.csv (all rows of a crawl incl.
     # <other> and <unknown> sum up to 100%)
-    data[SHARE_COLUMN] = (100.0 * data['pages']
-                          / data.groupby('crawl')['pages'].transform('sum'))
-    available = set(data['primary_language'])
+    data['share'] = (100.0 * data['pages']
+                     / data.groupby('crawl')['pages'].transform('sum'))
+    available = set(data['type'])
     missing = sorted(set(EU_LANGUAGES) - available)
     if missing:
-        sys.exit('Languages missing in {}: {}'.format(csv_path,
-                                                      ', '.join(missing)))
+        sys.exit('EU languages missing: {}'.format(', '.join(missing)))
     languages = [lang for lang in LANGUAGE_NAMES if lang in available]
     missing = sorted(set(REGIONAL_LANGUAGES) - available)
     if missing:
-        print('Warning: regional languages missing in {}, skipped: {}'
-              .format(csv_path, ', '.join(missing)), file=sys.stderr)
+        print('Warning: regional languages missing, skipped: {}'
+              .format(', '.join(missing)), file=sys.stderr)
 
     crawls = pandas.DataFrame({'crawl': data['crawl'].unique()})
-    crawls['date'] = crawls['crawl'].map(crawl_date)
-    crawls = crawls.dropna().sort_values('date')
+    crawls['date'] = crawls['crawl'].map(MonthlyCrawl.date_of)
+    crawls = crawls.sort_values('date')
     latest = crawls['date'].iloc[-1]
     try:
         start = latest.replace(year=latest.year - years)
@@ -153,9 +136,8 @@ def load_shares(csv_path, years):
     crawls = crawls[crawls['date'] >= start]
 
     data = data[data['crawl'].isin(crawls['crawl'])
-                & data['primary_language'].isin(languages)]
-    shares = data.pivot(index='crawl', columns='primary_language',
-                        values=SHARE_COLUMN)
+                & data['type'].isin(languages)]
+    shares = data.pivot(index='crawl', columns='type', values='share')
     shares = shares.reindex(index=crawls['crawl'])
     if shares.isna().any().any():
         print('Warning: missing values for some crawls/languages:\n{}'
@@ -484,11 +466,10 @@ def write_panels_html(shares, languages, paths, html_path):
         f.write('\n'.join(lines) + '\n' + PANEL_SEARCH_SCRIPT)
 
 
-def plot_eu_languages(csv_path, outdir, years=2):
-    """Evolution of the EU and regional languages over the last years,
-    read from the language table (csv_path) written by
-    LanguageStats.save_data_percentage."""
-    shares, languages = load_shares(csv_path, years)
+def plot_eu_languages(type_stats, outdir, years=2):
+    """Evolution of the EU and regional languages over the last years, from
+    the page counts per crawl and language (LanguageStats.type_stats)."""
+    shares, languages = compute_shares(type_stats, years)
     print('Selected {} crawls: {}'.format(len(shares), ', '.join(shares.index)))
 
     os.makedirs(outdir, exist_ok=True)
@@ -543,5 +524,5 @@ if __name__ == '__main__':
     plot.save_data_percentage(plot_name, dir_name='plots', type_name='primary_language')
     plot.plot(plot_crawls, plot_name, column_header,
               ['iso639-3-language'])
-    plot_eu_languages(os.path.join('plots', plot_name + '.csv'),
+    plot_eu_languages(plot.type_stats,
                       os.path.join(plot.PLOTDIR, 'language'))

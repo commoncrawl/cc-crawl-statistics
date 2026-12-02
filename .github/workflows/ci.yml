@@ -112,3 +112,13 @@ jobs:
         push: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         tags: ${{ steps.meta-site.outputs.tags }}
         labels: ${{ steps.meta-site.outputs.labels }}
+
+    # The image build only installs the gems: render the site too, so that
+    # gem updates are checked against the actual pages
+    - name: Build the site with Jekyll
+      env:
+        JEKYLL_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        docker run --rm -e JEKYLL_GITHUB_TOKEN \
+          "${{ fromJSON(steps.meta-site.outputs.json).tags[0] }}" \
+          bundle exec jekyll build --trace

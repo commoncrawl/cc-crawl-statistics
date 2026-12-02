@@ -9,8 +9,6 @@ plots/language, shown on the page plots/language/eu-languages.md):
 
 - eu-languages-share.csv: share of HTML pages (%pages/crawl) per crawl
   and language (wide table)
-- eu-languages-share.html: the same values as table for the web page
-  (one row per language, one column per crawl)
 - eu-languages-grid.png: small multiples, one panel per language (EU and
   regional languages),
   showing the relative change of the share from one crawl to the next,
@@ -380,17 +378,6 @@ def plot_log(shares, languages, img_path):
     plt.close(fig)
 
 
-def write_html_table(shares, languages, html_path):
-    """Table for the web page: one row per language (ISO 639-3 code, turned
-    into a link by _layouts/table.html), one column per crawl."""
-    table = shares[languages].T
-    table.columns = [crawl.replace('CC-MAIN-', '') for crawl in table.columns]
-    table.index.name = None
-    table.to_html(html_path, float_format='%.4f',
-                  classes=['tablesorter', 'tablepercentage',
-                           'iso639-3-language'])
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--csv', default='plots/languages.csv',
@@ -414,9 +401,6 @@ def main():
     # 6 significant digits, also for the small languages
     shares.to_csv(csv_out, float_format='%.6g', date_format='%Y-%m-%d')
     print('Wrote', csv_out)
-    html_out = os.path.join(args.outdir, 'eu-languages-share.html')
-    write_html_table(shares, languages, html_out)
-    print('Wrote', html_out)
     for name, func in [('eu-languages-grid.png', plot_grid),
                        ('eu-languages-log.png', plot_log)]:
         path = os.path.join(args.outdir, name)

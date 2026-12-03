@@ -5,14 +5,14 @@ Evolution of EU Languages
 The plots show how the share of the 24 official languages of the European Union changed over the monthly crawls of the last two years. 
 Like on the [languages page](../languages.md), the language of a document is the primary language identified by [Compact Language Detector 2 (CLD2)](https://github.com/CLD2Owners/cld2), and the share is the percentage of HTML pages in a crawl.
 
-### Overall evolution of EU languages 
+### Overall evolution
 
 This plot shows the "position" of all languages (24 EU languages, regional languages as grey dashed lines) on a logarithmic scale, to compare the share of languages with each other.
 Each line is labelled with the language code and its share in the crawl.
 
 ![Share of HTML pages per EU and regional language, all languages on a log scale](./eu-languages-log.png)
 
-### Per-language evolution of EU languages
+### Per-language evolution
 
 This plot shows for each language how its share f changed, as a relative change in percent:
 

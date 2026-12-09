@@ -23,5 +23,8 @@ navlist:
    url: /plots/charsets
  - title: Languages
    url: /plots/languages
+ - title: EU languages
+   url: /plots/language/eu-languages
+
 
 theme: jekyll-theme-minimal

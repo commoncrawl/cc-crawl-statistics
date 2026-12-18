@@ -166,6 +166,7 @@ class MonthlyCrawl:
                'CC-MAIN-2026-39': 127,
                'CC-MAIN-2026-43': 128,
                'CC-MAIN-2026-47': 129,
+               'CC-MAIN-2026-51': 130,
     }
 
     by_id = dict(map(reversed, by_name.items()))

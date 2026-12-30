@@ -11,3 +11,5 @@ The language of a document is identified by [Compact Language Detector 2 (CLD2)]
 
 **EU Languages**: The evolution of the 24 official EU languages over the last two years is shown on a [separate page](./language/eu-languages.md).
 
+**Southeast Asian Languages**: The evolution of the languages of Southeast Asia, in particular those covered by the SEA-LION models, is shown on a [separate page](./language/sea-languages.md).
+

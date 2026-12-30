@@ -25,6 +25,8 @@ navlist:
    url: /plots/languages
  - title: EU languages
    url: /plots/language/eu-languages
+ - title: Southeast Asian languages
+   url: /plots/language/sea-languages
 
 
 theme: jekyll-theme-minimal

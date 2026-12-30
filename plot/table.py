@@ -159,8 +159,11 @@ class TabularStats(CrawlPlot):
         - <prefix>-log.png: all type values in a single plot on a log scale
         - <prefix>-panels/<value>.png: the panels of the grid as one image
           per type value, and <prefix>-panels.html, an HTML fragment showing
-          them with a search box, to be included by a web page"""
-        shares, values = evolution_shares(self.percentage_data(), spec, years)
+          them with a search box, to be included by a web page
+        - <prefix>-counts.html (only if spec.counts): an HTML table with the
+          number of pages and URLs per type value in the latest crawl"""
+        data = self.percentage_data()
+        shares, values = evolution_shares(data, spec, years)
         print('Selected {} crawls: {}'.format(len(shares), ', '.join(shares.index)))
 
         os.makedirs(outdir, exist_ok=True)
@@ -182,6 +185,10 @@ class TabularStats(CrawlPlot):
         html_out = os.path.join(outdir, spec.prefix + '-panels.html')
         write_evolution_html(shares, values, spec, paths, html_out)
         print('Wrote', html_out)
+        if spec.counts:
+            counts_out = os.path.join(outdir, spec.prefix + '-counts.html')
+            write_evolution_counts(data, shares, values, spec, counts_out)
+            print('Wrote', counts_out)
 
     def plot(self, crawls, name, column_header, xtra_css_classes=[]):
         # stats comparison for selected crawls
@@ -227,11 +234,13 @@ class Evolution:
     main_kind, secondary_kind: description of main and secondary values
     secondary_note: explanation of the grey secondary values
     search_example: example of a search, eg. "en pt"
+    counts: also write a table with the page counts of the latest crawl
     """
 
     def __init__(self, main, prefix, title, source, singular, plural,
                  secondary=None, aliases=None, main_kind='',
-                 secondary_kind='', secondary_note='', search_example=''):
+                 secondary_kind='', secondary_note='', search_example='',
+                 counts=False):
         self.main = main
         self.secondary = secondary or {}
         self.names = {**self.main, **self.secondary}
@@ -246,6 +255,7 @@ class Evolution:
         self.secondary_kind = secondary_kind
         self.secondary_note = secondary_note
         self.search_example = search_example
+        self.counts = counts
 
 
 # categorical palette (fixed order), combined with line styles for the
@@ -633,3 +643,32 @@ def write_evolution_html(shares, values, spec, paths, html_path):
     lines.append('</div>')
     with open(html_path, 'w') as f:
         f.write('\n'.join(lines) + '\n' + EVOLUTION_SEARCH_SCRIPT)
+
+
+def write_evolution_counts(data, shares, values, spec, html_path):
+    """HTML table to be included by a web page: pages, URLs and share of all
+    type values in the latest crawl, and the relative change of the share
+    since the first crawl. Secondary type values are in italics."""
+    latest = data[data['crawl'] == shares.index[-1]].set_index('type')
+    first, last = shares.iloc[0], shares.iloc[-1]
+    lines = ['<table>',
+             '<thead><tr><th>{}</th><th>Code</th><th>Pages</th>'
+             '<th>URLs</th><th>Share</th><th>Change of share since {}</th>'
+             '</tr></thead>'.format(html.escape(spec.singular.capitalize()),
+                                    shares.index[0]),
+             '<tbody>']
+    for value in values:
+        name = html.escape(spec.names[value])
+        if value not in spec.main:
+            name = '<em>{}</em>'.format(name)
+        cells = ['{:,}'.format(latest.loc[value, 'pages']),
+                 '{:,}'.format(latest.loc[value, 'urls']),
+                 share_label(last[value]),
+                 change_formatter((last[value] / first[value] - 1) * 100, None)]
+        lines.append('<tr><td>{}</td><td>{}</td>{}</tr>'.format(
+            name, html.escape(value),
+            ''.join('<td style="text-align: right;">{}</td>'.format(cell)
+                    for cell in cells)))
+    lines.extend(['</tbody>', '</table>'])
+    with open(html_path, 'w') as f:
+        f.write('\n'.join(lines) + '\n')

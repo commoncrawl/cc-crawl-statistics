@@ -17,6 +17,12 @@ Language statistics (primary language of HTML pages detected by CLD2):
   - eu-languages-panels/<code>.png: the panels of the grid as one image per
     language, and eu-languages-panels.html, the HTML fragment included by
     the page to show them with a search box (by language code or name)
+- the same for the languages of Southeast Asia covered by the SEA-LION
+  models of AI Singapore, and for further languages of the region (Cebuano,
+  Waray, Hmong): sea-languages-* (shown on the page
+  plots/language/sea-languages.md), and in addition
+  - sea-languages-counts.html: table with the number of pages and URLs per
+    language in the latest crawl
   (see TabularStats.plot_evolution in plot/table.py)
 
 Usage:
@@ -103,6 +109,63 @@ EU_EVOLUTION = Evolution(
     secondary_note='regional or minority languages, not official EU languages',
     search_example='en pt')
 
+# languages of the SEA-LION models (Southeast Asian Languages In One Network)
+# of AI Singapore, including English and Chinese. These are the languages
+# listed for v3, later versions list fewer: v4 without Javanese and
+# Sundanese, v5 (27B) also without Khmer and Lao, see
+# https://huggingface.co/aisingapore/Llama-SEA-LION-v3-70B-IT
+# https://huggingface.co/aisingapore/Gemma-SEA-LION-v4-27B-IT
+# https://huggingface.co/aisingapore/Qwen-SEA-LION-v5-27B
+SEA_LION_LANGUAGES = {
+    'mya': 'Burmese',
+    'zho': 'Chinese',
+    'eng': 'English',
+    'tgl': 'Filipino',
+    'ind': 'Indonesian',
+    'jav': 'Javanese',
+    'khm': 'Khmer',
+    'lao': 'Lao',
+    'msa': 'Malay',
+    'sun': 'Sundanese',
+    'tam': 'Tamil',
+    'tha': 'Thai',
+    'vie': 'Vietnamese',
+}
+
+# further languages of Southeast Asia which are detected by CLD2 (others,
+# eg. Ilocano, Minangkabau, Balinese, Acehnese or Tetum, are not)
+SEA_OTHER_LANGUAGES = {
+    'ceb': 'Cebuano',
+    'war': 'Waray',
+    'hmn': 'Hmong',
+}
+
+# ISO 639-1 codes, ISO 639-3 codes of individual languages (where CLD2 uses
+# the code of the macrolanguage) and alternative names
+SEA_ALIASES = {
+    'mya': 'my myanmar', 'zho': 'zh cmn mandarin', 'eng': 'en',
+    'tgl': 'tl fil tagalog', 'ind': 'id bahasa', 'jav': 'jv',
+    'khm': 'km cambodian', 'lao': 'lo', 'msa': 'ms zsm bahasa',
+    'sun': 'su', 'tam': 'ta', 'tha': 'th', 'vie': 'vi',
+    'ceb': 'bisaya', 'war': 'waray-waray',
+}
+
+# evolution plots of the Southeast Asian languages
+SEA_EVOLUTION = Evolution(
+    main=SEA_LION_LANGUAGES,
+    secondary=SEA_OTHER_LANGUAGES,
+    aliases=SEA_ALIASES,
+    prefix='sea-languages',
+    title='Southeast Asian language',
+    source='primary language detected by CLD2',
+    singular='language',
+    plural='languages',
+    main_kind='SEA-LION language',
+    secondary_kind='other language of Southeast Asia',
+    secondary_note='other languages of Southeast Asia detected by CLD2',
+    search_example='id vi',
+    counts=True)
+
 
 class LanguageStats(TabularStats):
 
@@ -134,4 +197,5 @@ if __name__ == '__main__':
     plot.save_data_percentage(plot_name, dir_name='plots', type_name='primary_language')
     plot.plot(plot_crawls, plot_name, column_header,
               ['iso639-3-language'])
-    plot.plot_evolution(EU_EVOLUTION, os.path.join(plot.PLOTDIR, 'language'))
+    for evolution in [EU_EVOLUTION, SEA_EVOLUTION]:
+        plot.plot_evolution(evolution, os.path.join(plot.PLOTDIR, 'language'))
